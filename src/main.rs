@@ -1,3 +1,4 @@
+mod format;
 mod protocol;
 mod transport;
 
@@ -38,6 +39,7 @@ fn main() -> Result<()> {
         Commands::Status => {
             println!("SP1 Uploader — stock firmware mode");
             println!("Transport: USB CDC, {} baud", protocol::BAUD_RATE);
+            println!("Album sector: {} bytes ({} chunks, {} frames)", format::SECTOR_SIZE, format::SECTOR_SIZE / protocol::DATA_CHUNK_SIZE, format::FRAMES_PER_SECTOR);
             println!("Album data chunk: {} bytes", protocol::DATA_CHUNK_SIZE);
             println!("Chunk payload: {} bytes", protocol::DATA_PAYLOAD_SIZE);
             println!("Packet framing: COBS + CRC-8");
