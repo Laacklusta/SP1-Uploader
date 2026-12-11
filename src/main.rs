@@ -1,6 +1,8 @@
+mod protocol;
+
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
+use std::path::Path;
 
 #[derive(Debug, Parser)]
 #[command(name = "sp1-uploader", version, about = "Stock SP-1 album preparation and USB upload CLI")]
@@ -14,11 +16,11 @@ enum Commands {
     /// Validate one combined eight-channel WAV track.
     Validate {
         /// WAV file to inspect.
-        file: PathBuf,
+        file: std::path::PathBuf,
     },
     /// List serial ports currently visible to Windows.
     Ports,
-    /// Show protocol implementation status. Device writes are intentionally disabled for now.
+    /// Show the verified stock protocol profile. Device writes are not enabled yet.
     Status,
 }
 
@@ -29,16 +31,19 @@ fn main() -> Result<()> {
         Commands::Validate { file } => validate_wav(&file),
         Commands::Ports => list_ports(),
         Commands::Status => {
-            println!("Stock SP-1 uploader: early development");
-            println!("USB upload writes: DISABLED");
+            println!("SP1 Uploader — stock firmware mode");
+            println!("Transport: USB CDC, {} baud", protocol::BAUD_RATE);
+            println!("Album data chunk: {} bytes", protocol::DATA_CHUNK_SIZE);
+            println!("Chunk payload: {} bytes", protocol::DATA_PAYLOAD_SIZE);
+            println!("Packet framing: COBS + CRC-8");
+            println!("Upload writes: DISABLED pending transport and pacing tests");
             println!("Firmware flashing: NOT SUPPORTED");
-            println!("Protocol framing and device-state handling must be verified before upload is enabled.");
             Ok(())
         }
     }
 }
 
-fn validate_wav(path: &PathBuf) -> Result<()> {
+fn validate_wav(path: &Path) -> Result<()> {
     let reader = hound::WavReader::open(path)
         .with_context(|| format!("Could not open WAV file: {}", path.display()))?;
     let spec = reader.spec();
