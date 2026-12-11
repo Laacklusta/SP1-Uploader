@@ -88,10 +88,10 @@ fn encode_track(input: &Path, bpm: f64, output: &Path) -> Result<()> {
 
     for sector_index in 0..total_sectors {
         let frame_count = (total_frames - frames_written).min(format::FRAMES_PER_SECTOR);
-        let mut frames = Vec::with_capacity(frame_count);
-        for _ in 0..frame_count {
-            let mut frame = [0i32; 8];
-            for sample in &mut frame {
+        // Fixed-size stack staging avoids a heap allocation for every sector.
+        let mut frames = [[0i32; 8]; format::FRAMES_PER_SECTOR];
+        for frame in frames.iter_mut().take(frame_count) {
+            for sample in frame {
                 *sample = samples.next()
                     .context("WAV ended before the declared frame count")?
                     .context("Invalid PCM sample in WAV")?;
@@ -99,9 +99,8 @@ fn encode_track(input: &Path, bpm: f64, output: &Path) -> Result<()> {
                     bail!("WAV sample is outside signed 24-bit PCM range");
                 }
             }
-            frames.push(frame);
         }
-        let sector = encoder.encode_sector(sector_index, &frames)
+        let sector = encoder.encode_sector(sector_index, &frames[..frame_count])
             .context("Could not encode SP-1 audio sector")?;
         writer.write_all(&sector).context("Failed writing encoded sector")?;
         frames_written += frame_count;
