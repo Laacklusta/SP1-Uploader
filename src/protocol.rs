@@ -43,7 +43,7 @@ const CRC8_TABLE: [u8; 256] = [
 ];
 
 pub fn crc8(bytes: &[u8]) -> u8 {
-    bytes.iter().fold(0, |crc, byte| CRC8_TABLE[(crc ^ byte) as usize])
+    bytes.iter().fold(0, |crc, byte| CRC8_TABLE[(crc ^ *byte) as usize])
 }
 
 pub fn cobs_encode(input: &[u8]) -> Vec<u8> {
