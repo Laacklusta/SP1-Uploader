@@ -48,10 +48,15 @@ pub fn crc8(bytes: &[u8]) -> u8 {
 
 pub fn cobs_encode(input: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(input.len() + input.len() / 254 + 2);
-    let mut code_index = 0usize;
+    cobs_encode_into(input, &mut out);
+    out
+}
+
+/// Append one zero-delimited COBS frame without allocating a temporary buffer.
+fn cobs_encode_into(input: &[u8], out: &mut Vec<u8>) {
+    let mut code_index = out.len();
     let mut code = 1u8;
     out.push(0);
-
     for &byte in input {
         if byte == 0 {
             out[code_index] = code;
@@ -71,7 +76,6 @@ pub fn cobs_encode(input: &[u8]) -> Vec<u8> {
     }
     out[code_index] = code;
     out.push(0);
-    out
 }
 
 pub fn cobs_decode(frame: &[u8]) -> Result<Vec<u8>> {
@@ -120,17 +124,19 @@ impl Packet {
         if self.payload.len() > u8::MAX as usize {
             bail!("SP-1 packet payload exceeds 255 bytes");
         }
-        let mut body = Vec::with_capacity(self.payload.len() + 5);
-        body.extend_from_slice(&[
+        // Payloads are capped at 255 bytes; a fixed stack buffer avoids a
+        // heap allocation for every packet in a transfer batch.
+        let mut body = [0u8; 260];
+        body[..4].copy_from_slice(&[
             PACKET_MAGIC,
             self.sequence,
             self.command,
             self.payload.len() as u8,
         ]);
-        body.extend_from_slice(&self.payload);
-        let checksum = crc8(&body);
-        body.push(checksum);
-        output.extend_from_slice(&cobs_encode(&body));
+        body[4..4 + self.payload.len()].copy_from_slice(&self.payload);
+        let body_len = self.payload.len() + 4;
+        body[body_len] = crc8(&body[..body_len]);
+        cobs_encode_into(&body[..body_len + 1], output);
         Ok(())
     }
 
