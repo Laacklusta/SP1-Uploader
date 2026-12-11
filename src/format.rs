@@ -166,7 +166,7 @@ mod tests {
             let start = block * BLOCK_SIZE + 85 * FRAME_SIZE;
             assert!(occupied[start..(block + 1) * BLOCK_SIZE].iter().all(|used| !*used));
         }
-        assert!(occupied[LED_OFFSET..].iter().all(|used| !*used));
+        assert!(occupied[CLOCK_OFFSET..BLOCK_SIZE].iter().all(|used| !*used));
     }
 
     #[test]
