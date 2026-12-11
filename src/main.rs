@@ -1,4 +1,5 @@
 mod protocol;
+mod transport;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
@@ -14,12 +15,15 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Commands {
     /// Validate one combined eight-channel WAV track.
-    Validate {
-        /// WAV file to inspect.
-        file: std::path::PathBuf,
-    },
+    Validate { file: std::path::PathBuf },
     /// List serial ports currently visible to Windows.
     Ports,
+    /// Read the stock device state without changing its mode.
+    Inspect {
+        /// Serial port name, such as COM7.
+        #[arg(long)]
+        port: String,
+    },
     /// Show the verified stock protocol profile. Device writes are not enabled yet.
     Status,
 }
@@ -30,17 +34,32 @@ fn main() -> Result<()> {
     match cli.command {
         Commands::Validate { file } => validate_wav(&file),
         Commands::Ports => list_ports(),
+        Commands::Inspect { port } => inspect_device(&port),
         Commands::Status => {
             println!("SP1 Uploader — stock firmware mode");
             println!("Transport: USB CDC, {} baud", protocol::BAUD_RATE);
             println!("Album data chunk: {} bytes", protocol::DATA_CHUNK_SIZE);
             println!("Chunk payload: {} bytes", protocol::DATA_PAYLOAD_SIZE);
             println!("Packet framing: COBS + CRC-8");
-            println!("Upload writes: DISABLED pending transport and pacing tests");
+            println!("Read-only state query: available");
+            println!("Album writes: DISABLED pending end-to-end protocol tests");
             println!("Firmware flashing: NOT SUPPORTED");
             Ok(())
         }
     }
+}
+
+fn inspect_device(port_name: &str) -> Result<()> {
+    println!("Opening {port_name} in read-only mode...");
+    let mut device = transport::Sp1Connection::open(port_name)?;
+    let state = device.query_state()?;
+    let label = match state.as_slice() {
+        [0, 0, 1, 0, 0] => "bootloader mode",
+        [1, 0, 5, 1, 0] => "album transfer mode",
+        _ => "unknown state",
+    };
+    println!("Device state: {state:?} ({label})");
+    Ok(())
 }
 
 fn validate_wav(path: &Path) -> Result<()> {
