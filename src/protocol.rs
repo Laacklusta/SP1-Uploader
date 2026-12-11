@@ -128,7 +128,8 @@ impl Packet {
             self.payload.len() as u8,
         ]);
         body.extend_from_slice(&self.payload);
-        body.push(crc8(&body));
+        let checksum = crc8(&body);
+        body.push(checksum);
         output.extend_from_slice(&cobs_encode(&body));
         Ok(())
     }
