@@ -74,7 +74,13 @@ mod tests {
                 occupied[byte] = true;
             }
         }
-        assert!(occupied[..LED_OFFSET].iter().all(|used| *used));
+        assert_eq!(occupied.iter().filter(|used| **used).count(), FRAMES_PER_SECTOR * FRAME_SIZE);
+        // Each 2 KiB block has an 8-byte reserved tail; the final sector
+        // region also contains the LED, tempo, and clock fields.
+        for block in 0..4 {
+            let start = block * BLOCK_SIZE + 85 * FRAME_SIZE;
+            assert!(occupied[start..(block + 1) * BLOCK_SIZE].iter().all(|used| !*used));
+        }
         assert!(occupied[LED_OFFSET..].iter().all(|used| !*used));
     }
 
