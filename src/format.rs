@@ -207,7 +207,8 @@ mod tests {
 
     #[test]
     fn rejects_short_buffers() {
-        assert!(!pack_stereo_frame(0, 0, &[0; 5]));
+        let mut short = [0u8; 5];
+        assert!(!pack_stereo_frame(0, 0, &mut short));
         assert!(!pack_audio_frame([0; 8], 0, &mut [0; 100]));
     }
 }
