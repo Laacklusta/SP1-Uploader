@@ -5,6 +5,9 @@ mod transport;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use std::path::Path;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::time::Instant;
 
 #[derive(Debug, Parser)]
 #[command(name = "sp1-uploader", version, about = "Stock SP-1 album preparation and USB upload CLI")]
@@ -17,6 +20,14 @@ struct Cli {
 enum Commands {
     /// Validate one combined eight-channel WAV track.
     Validate { file: std::path::PathBuf },
+    /// Encode one validated WAV into raw SP-1 audio sectors (no album metadata).
+    EncodeTrack {
+        file: std::path::PathBuf,
+        #[arg(long, default_value_t = 80.0)]
+        bpm: f64,
+        #[arg(long)]
+        output: std::path::PathBuf,
+    },
     /// List serial ports currently visible to Windows.
     Ports,
     /// Read the stock device state without changing its mode.
@@ -34,6 +45,7 @@ fn main() -> Result<()> {
 
     match cli.command {
         Commands::Validate { file } => validate_wav(&file),
+        Commands::EncodeTrack { file, bpm, output } => encode_track(&file, bpm, &output),
         Commands::Ports => list_ports(),
         Commands::Inspect { port } => inspect_device(&port),
         Commands::Status => {
@@ -49,6 +61,64 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+
+/// Pre-encode a WAV to contiguous 8 KiB SP-1 audio sectors. The output is a
+/// track payload only; it deliberately excludes album metadata and is not
+/// directly flashable/uploadable until the album builder assembles the layout.
+fn encode_track(input: &Path, bpm: f64, output: &Path) -> Result<()> {
+    let mut reader = hound::WavReader::open(input)
+        .with_context(|| format!("Could not open WAV file: {}", input.display()))?;
+    let spec = reader.spec();
+    if spec.channels != 8 || spec.sample_rate != 48_000
+        || spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 24
+    {
+        bail!("Expected 8-channel, 48 kHz, 24-bit integer PCM WAV");
+    }
+
+    let total_frames = reader.duration() as usize;
+    let total_sectors = total_frames.div_ceil(format::FRAMES_PER_SECTOR);
+    let mut encoder = format::AudioSectorEncoder::new(bpm);
+    let mut writer = BufWriter::new(File::create(output)
+        .with_context(|| format!("Could not create {}", output.display()))?);
+    let mut samples = reader.samples::<i32>();
+    let started = Instant::now();
+    let mut frames_written = 0usize;
+
+    for sector_index in 0..total_sectors {
+        let frame_count = (total_frames - frames_written).min(format::FRAMES_PER_SECTOR);
+        let mut frames = Vec::with_capacity(frame_count);
+        for _ in 0..frame_count {
+            let mut frame = [0i32; 8];
+            for sample in &mut frame {
+                *sample = samples.next()
+                    .context("WAV ended before the declared frame count")?
+                    .context("Invalid PCM sample in WAV")?;
+                if *sample < -8_388_608 || *sample > 8_388_607 {
+                    bail!("WAV sample is outside signed 24-bit PCM range");
+                }
+            }
+            frames.push(frame);
+        }
+        let sector = encoder.encode_sector(sector_index, &frames)
+            .context("Could not encode SP-1 audio sector")?;
+        writer.write_all(&sector).context("Failed writing encoded sector")?;
+        frames_written += frame_count;
+    }
+    writer.flush().context("Failed flushing encoded track file")?;
+
+    let elapsed = started.elapsed().as_secs_f64();
+    let bytes = total_sectors * format::SECTOR_SIZE;
+    println!("Encoded {} frames into {} sectors ({} bytes) in {:.2}s",
+        frames_written, total_sectors, bytes, elapsed);
+    if elapsed > 0.0 {
+        println!("Encoder throughput: {:.1} MB/s",
+            (frames_written * 24) as f64 / elapsed / 1_000_000.0);
+    }
+    println!("Track payload: {}", output.display());
+    println!("Note: this is audio-sector data only, not a complete album image.");
+    Ok(())
 }
 
 fn inspect_device(port_name: &str) -> Result<()> {
