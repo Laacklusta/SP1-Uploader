@@ -99,14 +99,13 @@ That suggests two separate optimization tracks:
    overhead, then tune pacing only with measured write-counter success on
    stock hardware. The 115200-baud wire time remains a hard lower bound.
 
-### Sequence-number discrepancy
+### Sequence-number cross-check
 
-The independent Python loader initializes its packet sequence at zero, while
-the protocol guide describes a sequence beginning at one. Our implementation
-currently starts at one. This is a real interoperability discrepancy, not a
-detail to guess about. Keep sequence behavior configurable or isolated until
-confirmed against the stock Solderless implementation and a real device; do
-not silently change it based on one third-party implementation.
+The independent Python loader initializes its packet sequence at zero, but
+the protocol guide identifies the stock Solderless source behavior as starting
+at one. This uploader starts at one to match the stock implementation. The
+third-party Python sequence behavior is a divergence and should not be copied
+without a reason; response sequence matching remains enforced.
 
 ## Sources
 
