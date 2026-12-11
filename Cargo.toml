@@ -1,0 +1,17 @@
+[package]
+name = "sp1-uploader"
+version = "0.1.0"
+edition = "2021"
+description = "Windows-first CLI uploader for stock Teenage Engineering SP-1 players"
+license = "MIT"
+
+[[bin]]
+name = "sp1-uploader"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+hound = "3"
+indicatif = "0.17"
+serialport = "4"
