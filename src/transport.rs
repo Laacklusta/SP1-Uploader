@@ -1,6 +1,6 @@
 //! Read-only USB CDC transport for initial stock-device identification.
 
-use crate::protocol::{command, Packet, BAUD_RATE};
+use crate::protocol::{command, encode_batch, Packet, BAUD_RATE};
 use anyhow::{bail, Context, Result};
 use serialport::{ClearBuffer, SerialPort};
 use std::collections::VecDeque;
@@ -9,6 +9,9 @@ use std::time::Duration;
 
 const READ_BUFFER_SIZE: usize = 256;
 const MAX_FRAME_SIZE: usize = 300;
+/// Keep each queued write short enough to bound driver buffering while
+/// amortizing per-write overhead across multiple 128-byte data packets.
+pub const MAX_BATCH_PACKETS: usize = 16;
 
 pub struct Sp1Connection {
     port: Box<dyn SerialPort>,
@@ -29,6 +32,28 @@ impl Sp1Connection {
             next_sequence: 1,
             rx_buffer: VecDeque::with_capacity(READ_BUFFER_SIZE),
         })
+    }
+
+    /// Write a bounded batch of already-constructed protocol packets in one
+    /// serial write. This is the high-throughput primitive for the future
+    /// album sender; it deliberately does not flush the UART after each batch.
+    /// Call flush_output only at deliberate synchronization points.
+    pub fn write_packet_batch(&mut self, packets: &[Packet]) -> Result<usize> {
+        if packets.is_empty() {
+            return Ok(0);
+        }
+        if packets.len() > MAX_BATCH_PACKETS {
+            bail!("serial batch has {} packets; maximum is {MAX_BATCH_PACKETS}", packets.len());
+        }
+        let encoded = encode_batch(packets).context("Could not encode serial packet batch")?;
+        self.port.write_all(&encoded).context("Failed writing serial packet batch")?;
+        Ok(encoded.len())
+    }
+
+    /// Wait for queued serial output to drain. Avoid calling this per packet;
+    /// the stock album data command is fire-and-forget.
+    pub fn flush_output(&mut self) -> Result<()> {
+        self.port.flush().context("Failed flushing serial output")
     }
 
     /// Query device state. This is read-only and does not change player mode.
