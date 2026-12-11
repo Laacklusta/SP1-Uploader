@@ -20,6 +20,21 @@ Planned milestones:
 
 The currently documented stock path uses USB CDC serial at 115200 baud and small fixed-size data chunks. That places a hard ceiling on host-side throughput. A native CLI can reduce avoidable host overhead, prepare data before connecting, and improve progress/recovery behavior, but it cannot remove limits imposed by stock firmware or the device's storage implementation. This project will not change the baud rate or invent a faster device protocol.
 
+## Host-side throughput work
+
+The protocol layer can encode multiple independent COBS-framed packets into one
+contiguous buffer. The transport has a bounded 16-packet batch-write primitive,
+so a future sender can amortize Windows serial-write overhead without changing
+the device's packet format. Packet encoding uses a fixed stack buffer and
+appends directly into the batch buffer rather than allocating temporary packet
+buffers. Receive framing also uses block reads instead of one read call per byte.
+
+These are host-side efficiency improvements, not a claim that the stock device
+writes faster. The 16-packet batch size is a conservative starting point and
+must be measured against real stock hardware before upload support is enabled.
+The sender will retain counter checks and conservative checkpoints because
+album data packets are not individually acknowledged.
+
 ## Album input
 
 The validator will target the stock Solderless album format: one combined WAV per track containing four stereo stems (eight channels), 24-bit PCM, 48 kHz. Validation will be implemented before upload support.
