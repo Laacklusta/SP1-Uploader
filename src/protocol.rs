@@ -106,7 +106,17 @@ pub struct Packet {
 }
 
 impl Packet {
+    /// Encode one packet, including its COBS frame delimiter.
     pub fn encode(&self) -> Result<Vec<u8>> {
+        let mut encoded = Vec::with_capacity(self.payload.len() + 8);
+        self.encode_into(&mut encoded)?;
+        Ok(encoded)
+    }
+
+    /// Append an encoded packet to an existing buffer. This lets the uploader
+    /// build a batch of complete COBS frames and issue one serial write instead
+    /// of one operating-system write per 128-byte album chunk.
+    pub fn encode_into(&self, output: &mut Vec<u8>) -> Result<()> {
         if self.payload.len() > u8::MAX as usize {
             bail!("SP-1 packet payload exceeds 255 bytes");
         }
@@ -118,9 +128,9 @@ impl Packet {
             self.payload.len() as u8,
         ]);
         body.extend_from_slice(&self.payload);
-        let checksum = crc8(&body);
-        body.push(checksum);
-        Ok(cobs_encode(&body))
+        body.push(crc8(&body));
+        output.extend_from_slice(&cobs_encode(&body));
+        Ok(())
     }
 
     pub fn decode(frame: &[u8]) -> Result<Self> {
@@ -149,6 +159,19 @@ impl Packet {
     }
 }
 
+
+/// Encode multiple independent packets into one contiguous serial-write buffer.
+/// Each packet retains its own COBS zero delimiter; packet boundaries and
+/// per-packet CRCs are therefore unchanged.
+pub fn encode_batch(packets: &[Packet]) -> Result<Vec<u8>> {
+    let estimated = packets.iter().map(|p| p.payload.len() + 8).sum();
+    let mut output = Vec::with_capacity(estimated);
+    for packet in packets {
+        packet.encode_into(&mut output)?;
+    }
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +193,28 @@ mod tests {
     fn packet_round_trip() {
         let packet = Packet { sequence: 7, command: command::GET_DEVICE_STATE, payload: vec![1, 0, 2] };
         assert_eq!(Packet::decode(&packet.encode().unwrap()).unwrap(), packet);
+    }
+
+    #[test]
+    fn batch_encoding_matches_concatenated_single_packets() {
+        let packets = vec![
+            Packet { sequence: 1, command: command::WRITE_ALBUM_CHUNK, payload: vec![0x11; 136] },
+            Packet { sequence: 2, command: command::WRITE_ALBUM_CHUNK, payload: vec![0x22; 136] },
+            Packet { sequence: 3, command: command::GET_WRITE_COUNTER, payload: vec![] },
+        ];
+        let expected: Vec<u8> = packets.iter()
+            .flat_map(|packet| packet.encode().unwrap())
+            .collect();
+        assert_eq!(encode_batch(&packets).unwrap(), expected);
+    }
+
+    #[test]
+    fn encode_into_appends_without_overwriting_existing_data() {
+        let packet = Packet { sequence: 9, command: command::GET_DEVICE_STATE, payload: vec![] };
+        let mut output = vec![0xaa, 0xbb];
+        packet.encode_into(&mut output).unwrap();
+        assert_eq!(&output[..2], &[0xaa, 0xbb]);
+        assert_eq!(Packet::decode(&output[2..]).unwrap(), packet);
     }
 
     #[test]
